@@ -1,0 +1,9 @@
+scheme,simpler,richer,improved,worsened,tied,median_change_m
+Balanced,rad,rad_aud3,23,15,0,-0.34798473423246046
+Balanced,rad_aud3,full,24,14,0,-0.6545106454874188
+Balanced,aud3,crw,20,18,0,-0.13508936927499793
+Balanced,crw,full,21,17,0,-0.10166745433931101
+Geographic,rad,rad_aud3,14,24,0,1.4185490595249262
+Geographic,rad_aud3,full,19,19,0,0.018245086184511372
+Geographic,aud3,crw,19,19,0,0.039431744526997825
+Geographic,crw,full,7,31,0,1.1508975046285244

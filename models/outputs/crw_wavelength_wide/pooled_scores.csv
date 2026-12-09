@@ -1,0 +1,9 @@
+model,scheme,n,rms_m
+CRW-5,Full sample,38,7.75708839689348
+CRW-4 fixed,Full sample,38,8.761991137906858
+CRW-5,Balanced,38,8.574625178779039
+CRW-4 fixed,Balanced,38,9.155644922784708
+CRW-5,Geographic,38,11.805134442693669
+CRW-4 fixed,Geographic,38,12.858197863880445
+CRW-5,Leave one out,38,8.824268788359753
+CRW-4 fixed,Leave one out,38,9.435289959568061

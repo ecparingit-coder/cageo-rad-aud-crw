@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Displacement model estimator</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<header class="top"><div class="wrap top-inner"><span class="brand"><svg width="27" height="27" viewBox="0 0 28 28" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.35"><circle cx="14" cy="14" r="11.5"/><circle cx="14" cy="14" r="7"/><path d="M14 1v7m0 12v7M1 14h7m12 0h7"/></g><circle cx="14" cy="14" r="2" fill="currentColor"/></svg>Geodetic transformation tools</span><nav><a href="/grouping/">Control-point grouping</a><a href="#python">Python source</a></nav></div></header>
+<main class="wrap">
+<h1>Displacement model estimator</h1>
+<p class="intro">Estimate fixed-origin horizontal corrections and compare their errors at survey stations.</p>
+<div id="fileMode" class="notice">To run the estimator, extract the package and start <code>python models/serve.py</code> from its main folder. Open the address printed by Python.</div>
+<div class="layout">
+<aside><form id="settings"><fieldset id="setup">
+<section><h2>Observations</h2><p class="source" id="datasetName">Manuscript observations</p>
+<p class="sub" id="datasetStats"></p>
+<div class="inline-actions"><label class="file-button">Import JSON<input type="file" id="file" accept=".json,application/json"></label><button type="button" class="link" id="restore">Use manuscript data</button></div>
+<p class="help">Use the complete observations export from the grouping tool. Chart coordinates and corrections are in metres.</p></section>
+<section><h2><label for="scheme">Validation</label></h2>
+<select id="scheme"><option value="Balanced">Reciprocal A/B holdout</option><option value="Geographic">Leave one region out</option><option value="Leave one out">Leave one station out</option><option value="Full sample">All-station calibration</option></select>
+<p class="help" id="schemeHelp"></p></section>
+<section><h2>Models</h2><div id="models" class="checklist"></div>
+<details id="comparators"><summary>Reference models</summary><div id="references" class="checklist"></div></details></section>
+<section id="waveSettings"><h2>Wave settings</h2>
+<div class="control" id="fixedControl"><label for="fixed">Prescribed wavelength (km)</label><input type="number" id="fixed" step="any" value="400" min="0" required></div>
+<div class="control" id="searchControl"><label for="search">Full CRW search interval (km)</label><select id="search"><option value="200-600">200–600 · primary</option><option value="100-1000">100–1000 · sensitivity</option></select></div>
+<p class="help">Phase is zero at the origin. The harmonic order is 3 and the reference length is 500 km.</p></section>
+<button type="submit" class="primary" id="fit">Fit selected models</button>
+</fieldset></form></aside>
+<div class="workspace">
+<div id="status" role="status" aria-live="polite">Connecting to the local estimator…</div>
+<p id="error" class="error" role="alert" hidden></p>
+<div id="empty" class="blank" hidden><h2>Ready to fit</h2><p>Run the selected models to compare scores and inspect station residuals.</p></div>
+<div id="results" hidden>
+<section class="panel compare"><div class="section-head"><div><h2>Model comparison</h2><p class="sub" id="compareInfo"></p></div><button class="secondary" id="scoresCsv">Scores CSV</button></div>
+<div class="table-scroll"><table class="score-table"><thead><tr><th>Model</th><th>Free terms</th><th class="rms-head" id="rmsHead">Pooled RMS (m)</th></tr></thead><tbody id="scoreRows"></tbody></table></div>
+<p class="foot" id="baseline"></p><ul id="failures" class="errorlist" hidden></ul></section>
+<section id="detail" class="panel"><div class="section-head"><div><h2 id="detailTitle">Fit details</h2><p class="sub">Select a model above to inspect its estimates and station errors.</p></div></div>
+<div class="foldline"><label for="fold" id="foldLabel">Training fold</label><select id="fold"></select><span id="foldCount"></span></div>
+<div class="stats"><div><span>Training RMS</span><strong id="trainRms"></strong></div><div><span id="scoredLabel">Holdout RMS</span><strong id="testRms"></strong></div></div>
+<h3>Coefficient estimates</h3><div class="table-scroll"><table><thead><tr><th>Term</th><th>Meaning</th><th class="right">Value</th><th>Unit</th></tr></thead><tbody id="parameters"></tbody></table></div><p class="foot" id="paramNotes"></p>
+<details id="candidateBox" hidden><summary>Wavelength search candidates</summary><p class="help">The first candidate has the lowest training sum of squared errors.</p><table><thead><tr><th>Candidate</th><th>λ (km)</th><th>Training SSE (m²)</th></tr></thead><tbody id="candidates"></tbody></table></details>
+<div class="section-head plot-heading"><div><h3>Station residuals</h3><p class="sub" id="plotCaption"></p></div><label class="sr" for="plotMode">Residual plot</label><select id="plotMode"><option value="distance">Error by distance</option><option value="vectors">Residual vectors</option></select></div>
+<svg id="chart" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" role="img" aria-label="Station residuals for the selected fold"></svg>
+<p id="plotHint" class="chart-hint" aria-live="polite"></p>
+<details id="stationBox"><summary>Station values</summary><div class="table-scroll"><table><thead><tr><th>Station</th><th>Group</th><th>Radius (km)</th><th>Residual east (m)</th><th>Residual north (m)</th><th>Error (m)</th></tr></thead><tbody id="stationTable"></tbody></table></div></details>
+</section>
+<section class="panel"><h2>Export this run</h2><p class="sub">The run JSON includes the input stations, settings, fitted coefficients and predictions. Each CSV covers all completed models and folds.</p><div class="exports"><button class="secondary" id="runJson">Run JSON</button><button class="secondary" id="coeffCsv">Fold parameters CSV</button><button class="secondary" id="stationCsv">Station predictions CSV</button></div></section>
+</div></div></div>
+<section id="python" class="python"><h2>Python source</h2><p class="sub">The browser sends each fit to Python on this computer. The interface and the command-line analyses call the same numerical routines.</p>
+<ul class="source-list"><li><a href="/source/estimation.py" target="_blank" rel="noopener">estimation.py</a> · numerical estimators</li><li><a href="/source/analyze.py" target="_blank" rel="noopener">analyze.py</a> · fixed-wavelength analysis</li><li><a href="/source/fit_crw_wavelength.py" target="_blank" rel="noopener">fit_crw_wavelength.py</a> · CRW wavelength search</li><li><a href="/source/workbench.py" target="_blank" rel="noopener">workbench.py</a> · replay an exported run</li><li><a href="/source/run.py" target="_blank" rel="noopener">run.py</a> · complete manuscript analysis</li></ul></section>
+</main><script src="app.js"></script></body></html>
