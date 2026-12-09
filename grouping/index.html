@@ -1,0 +1,732 @@
+<!doctype html>
+<!--
+The MIT License below covers the original software in this page. The corresponding
+author has confirmed that the 38 historical station records embedded in the page
+may be distributed with the software. See the repository README for data sources.
+
+MIT License
+
+Copyright (c) 2026 The CAGEO radial displacement software contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Distance-balanced control point grouping</title>
+<style>
+:root{color-scheme:light;--ink:#182e37;--line:#c5d3d5;--green:#11685e;--gold:#a24f22}
+*{box-sizing:border-box}
+body{margin:0;background:#f5f7f5;color:var(--ink);font:16px/1.45 "Source Sans 3","Segoe UI",Arial,sans-serif}
+main{max-width:1100px;padding:30px 24px;margin:auto}
+h1{font:600 clamp(1.75rem,4vw,2.65rem)/1.14 Georgia,serif;margin:0 0 10px}
+h2{font-size:1.16rem;margin:0 0 12px}
+p{margin:0 0 12px}
+.muted{color:#476068}
+.toolbar,.panels,.plothead,.exports{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.toolbar{margin:24px 0 12px}
+button,.file,select{font:inherit;line-height:1.25;border:1px solid #728b8c;background:white;color:var(--ink);border-radius:5px;padding:8px 12px;cursor:pointer}
+button.primary{background:#195b53;color:white;border-color:#195b53}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,.file:focus-within,select:focus-visible,summary:focus-visible{outline:3px solid #b2780f;outline-offset:2px}
+.file input{position:absolute;width:1px;height:1px;opacity:0}
+.panels{align-items:stretch;gap:16px;margin:16px 0}
+.panel{min-width:0;background:white;border:1px solid var(--line);border-radius:9px;padding:16px}
+.plotpanel{flex:1.2 1 370px}.stats{flex:1 1 330px}.plothead{justify-content:space-between}
+svg{display:block;width:100%;height:auto}svg:focus{outline:2px solid #b2780f}
+table{width:100%;border-collapse:collapse;font-size:.93rem;font-variant-numeric:tabular-nums}
+td,th{padding:6px 4px;text-align:right;border-bottom:1px solid #e2e9e8}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:600}
+.cap{font-size:.88rem;color:#425961;margin:9px 0 0}
+#message{color:#842b21;font-weight:600}
+details{margin:16px 0}
+summary{cursor:pointer;font-weight:600}
+.scroll{overflow:auto;max-height:330px;margin-top:12px}
+.dot{color:var(--green)}.tri{color:var(--gold)}
+</style>
+</head>
+<body><main>
+<h1>Distance-balanced control point grouping</h1>
+<p class="muted">Compare two sets of stations by distance and azimuth from a fixed datum origin.</p>
+<div class="toolbar">
+<button id="preset">Load manuscript data</button>
+<label class="file">Import JSON or CSV<input id="import" type="file" accept=".json,.csv,application/json,text/csv"></label>
+<button id="replay">Use supplied groups</button>
+<button class="primary" id="generate">Generate alternative split</button>
+</div>
+<p id="source" aria-live="polite"></p><p id="message" role="alert"></p>
+<div class="panels">
+<section class="panel plotpanel"><div class="plothead"><h2>Station geometry</h2>
+<select id="view" aria-label="Plot"><option value="map">Datum-centred map</option><option value="cdf">Cumulative distances</option></select></div>
+<svg id="chart" role="img" viewBox="0 0 500 350" aria-label="Station geometry plot" xmlns="http://www.w3.org/2000/svg"></svg>
+<p id="point" class="cap" aria-live="polite"></p>
+</section>
+<section class="panel stats"><h2>Group comparison</h2><table><thead><tr><th>Measure</th><th class="dot">● A</th><th class="tri">▲ B</th></tr></thead><tbody id="stats"></tbody></table><p id="gap" class="cap"></p>
+</section></div>
+<div class="exports"><button id="csv">Export station manifest</button><button id="json">Export observations JSON</button><button id="svg">Export current plot</button><button id="estimate" class="primary" hidden>Fit these groups in the estimator</button></div>
+<p id="exportHint" class="cap"></p>
+<details class="panel"><summary>Station assignments</summary><div class="scroll"><table><thead><tr><th>Station</th><th>ID</th><th>Group</th><th>Radius (km)</th><th>Azimuth (°)</th></tr></thead><tbody id="stations"></tbody></table></div></details>
+<details class="panel"><summary>Input format and calculation</summary><p>Supply unique integer station IDs, station names, and off-origin x and y in metres, east and north in a common datum-centred azimuthal equidistant chart. Import the fitter’s observations JSON or a CSV with the same column names. Optional fields are code, region, group, dx and dy. Assign all groups as A/B or leave all blank. Corrections are in metres.</p><p>Generating an alternative split pairs adjacent radii and places one member of each pair in each group. The assignment balances mean distances using station geometry alone. For an odd count the median station enters A. The manuscript preset restores the archived groups used in the reported results.</p></details>
+</main>
+<script type="application/json" id="example">[
+ {
+  "id": 42,
+  "station": "Albion",
+  "code": "57/18 PLW 18",
+  "region": "Southwest",
+  "group": "A",
+  "x": -427637.1604068016,
+  "y": -471447.030364615,
+  "dx": 6.639981595275458,
+  "dy": -4.860560132889077
+ },
+ {
+  "id": 60,
+  "station": "Ambil",
+  "code": "55/01 MRW 01",
+  "region": "North of Balanacan",
+  "group": "A",
+  "x": -166320.9480210726,
+  "y": 25800.621662936694,
+  "dx": 1.3405510982265696,
+  "dy": -0.09853960521650151
+ },
+ {
+  "id": 61,
+  "station": "Ambolon Light",
+  "code": "55/02 MRW 02",
+  "region": "Southwest",
+  "group": "B",
+  "x": -93475.4687800256,
+  "y": -149358.30133901222,
+  "dx": 2.750783193274401,
+  "dy": 2.8861768812930677
+ },
+ {
+  "id": 124,
+  "station": "Arre",
+  "code": "57/14 PLW 14",
+  "region": "Southwest",
+  "group": "B",
+  "x": -489542.6277592296,
+  "y": -562492.2704489742,
+  "dx": 15.69126140937442,
+  "dy": -8.90126146026887
+ },
+ {
+  "id": 232,
+  "station": "Ball",
+  "code": "40/01 LUN 01",
+  "region": "North of Balanacan",
+  "group": "B",
+  "x": -167031.00314783448,
+  "y": 335029.4823006407,
+  "dx": 5.072632703260751,
+  "dy": -7.1001825737184845
+ },
+ {
+  "id": 278,
+  "station": "Bantigui",
+  "code": "11/03 BTG 03",
+  "region": "North of Balanacan",
+  "group": "A",
+  "x": -45180.3659032661,
+  "y": 12610.58756080081,
+  "dx": 0.876308561048063,
+  "dy": -0.3472239540715236
+ },
+ {
+  "id": 336,
+  "station": "Bato",
+  "code": "05/01 ABY 01",
+  "region": "East (12.5N to origin)",
+  "group": "A",
+  "x": 155699.43267203931,
+  "y": -40890.77494658515,
+  "dx": -4.320204740448389,
+  "dy": 0.8172215829981724
+ },
+ {
+  "id": 584,
+  "station": "By",
+  "code": "50/02 NGE 02",
+  "region": "Southeast (\u003c12.5N)",
+  "group": "B",
+  "x": 140629.10867572814,
+  "y": -438625.6391079373,
+  "dx": -24.73034519306384,
+  "dy": -18.246481612033676
+ },
+ {
+  "id": 596,
+  "station": "Cabarian",
+  "code": "05/05 ABY 05",
+  "region": "East (12.5N to origin)",
+  "group": "A",
+  "x": 157425.1030808136,
+  "y": -59871.47866049805,
+  "dx": -2.788889950228622,
+  "dy": 11.200433997779328
+ },
+ {
+  "id": 643,
+  "station": "Calanaga",
+  "code": "05/04 ABY 04",
+  "region": "East (12.5N to origin)",
+  "group": "B",
+  "x": 235946.16202926185,
+  "y": -30430.39579241917,
+  "dx": -3.3986038501607254,
+  "dy": 3.804457001755509
+ },
+ {
+  "id": 678,
+  "station": "Caluya",
+  "code": "06/01 ATQ 01",
+  "region": "Southwest",
+  "group": "B",
+  "x": -34713.836793216426,
+  "y": -182379.4753115363,
+  "dx": 1.581435121683171,
+  "dy": -1.1871042368002236
+ },
+ {
+  "id": 695,
+  "station": "Campo (north)",
+  "code": "63/01 RML 01",
+  "region": "Southwest",
+  "group": "B",
+  "x": -16181.226046683989,
+  "y": -69455.82075935804,
+  "dx": 0.5440394928791648,
+  "dy": 1.4380872420151718
+ },
+ {
+  "id": 724,
+  "station": "Cantibas",
+  "code": "24/03 CBU 03",
+  "region": "Southeast (\u003c12.5N)",
+  "group": "A",
+  "x": 201322.33775679595,
+  "y": -342970.6279364665,
+  "dx": -6.199045425833901,
+  "dy": -5.336542890581768
+ },
+ {
+  "id": 908,
+  "station": "Colasi",
+  "code": "24/02 CBU 02",
+  "region": "Southeast (\u003c12.5N)",
+  "group": "B",
+  "x": 163787.97496051062,
+  "y": -445079.0685649943,
+  "dx": -22.08446218475001,
+  "dy": -19.928479525260627
+ },
+ {
+  "id": 944,
+  "station": "Cordoba",
+  "code": "33/03 ILO 03",
+  "region": "Southeast (\u003c12.5N)",
+  "group": "A",
+  "x": 59548.50158629654,
+  "y": -312106.94899749226,
+  "dx": -6.944870326202363,
+  "dy": -0.7140091564506292
+ },
+ {
+  "id": 952,
+  "station": "Corte",
+  "code": "14/02 BHL 02",
+  "region": "Southeast (\u003c12.5N)",
+  "group": "A",
+  "x": 249895.65234692403,
+  "y": -378980.7546932651,
+  "dx": -5.387786059523933,
+  "dy": -12.08949677774217
+ },
+ {
+  "id": 1145,
+  "station": "Dulan",
+  "code": "66/04 SRG 04",
+  "region": "East (12.5N to origin)",
+  "group": "A",
+  "x": 180247.53625824928,
+  "y": -68256.4933623436,
+  "dx": -5.925023569754558,
+  "dy": 2.649813201627694
+ },
+ {
+  "id": 1156,
+  "station": "Dumaran",
+  "code": "57/26 PLW 26",
+  "region": "Southwest",
+  "group": "A",
+  "x": -229344.8414914288,
+  "y": -333317.39738642296,
+  "dx": 6.4415203593089245,
+  "dy": 4.817825223726686
+ },
+ {
+  "id": 1186,
+  "station": "Emmit",
+  "code": "57/28 PLW 28",
+  "region": "Southwest",
+  "group": "A",
+  "x": -267173.0627255282,
+  "y": -252720.62801187893,
+  "dx": 5.4288579456624575,
+  "dy": 5.707205194135895
+ },
+ {
+  "id": 1285,
+  "station": "Galoc",
+  "code": "57/12 PLW 12",
+  "region": "Southwest",
+  "group": "B",
+  "x": -221511.81832469115,
+  "y": -176859.45992614058,
+  "dx": 5.619876560784178,
+  "dy": 3.127051740681054
+ },
+ {
+  "id": 1322,
+  "station": "Gigoso",
+  "code": "28/05 SME 05",
+  "region": "Southeast (\u003c12.5N)",
+  "group": "A",
+  "x": 397408.4628287429,
+  "y": -270161.61141291563,
+  "dx": 4.8491114940843545,
+  "dy": -15.948972463782411
+ },
+ {
+  "id": 1355,
+  "station": "Grand",
+  "code": "24/96 CBU 96",
+  "region": "Southeast (\u003c12.5N)",
+  "group": "B",
+  "x": 234693.5831231706,
+  "y": -323500.5165233184,
+  "dx": -5.468683867395157,
+  "dy": -6.361164843081497
+ },
+ {
+  "id": 1690,
+  "station": "Lalu",
+  "code": "57/29 PLW 29",
+  "region": "Southwest",
+  "group": "A",
+  "x": -268347.85806855187,
+  "y": -241865.64493942875,
+  "dx": 6.360973455535714,
+  "dy": 5.169970277580433
+ },
+ {
+  "id": 1694,
+  "station": "Lambusan",
+  "code": "24/01 CBU 01",
+  "region": "Southeast (\u003c12.5N)",
+  "group": "B",
+  "x": 227156.09271508816,
+  "y": -283777.2295915853,
+  "dx": -3.4307580087915994,
+  "dy": -2.715173672128003
+ },
+ {
+  "id": 1951,
+  "station": "Malarang",
+  "code": "49/08 NGW 08",
+  "region": "Southeast (\u003c12.5N)",
+  "group": "B",
+  "x": 92582.848439682,
+  "y": -398898.8338093317,
+  "dx": -13.485458747672965,
+  "dy": -7.976278777176049
+ },
+ {
+  "id": 2207,
+  "station": "Nambersian",
+  "code": "59/05 PNG 05",
+  "region": "North of Balanacan",
+  "group": "B",
+  "x": -173040.64454837402,
+  "y": 255948.333124762,
+  "dx": 5.466073026618687,
+  "dy": -4.737228169804439
+ },
+ {
+  "id": 2342,
+  "station": "Orion",
+  "code": "09/01 BTN 01",
+  "region": "North of Balanacan",
+  "group": "B",
+  "x": -139326.35330800278,
+  "y": 113649.0677113935,
+  "dx": 2.3140601210761815,
+  "dy": 0.45525146201543976
+ },
+ {
+  "id": 2535,
+  "station": "Pinnacle",
+  "code": "22/01 CNS 01",
+  "region": "East (12.5N to origin)",
+  "group": "B",
+  "x": 265040.6564112466,
+  "y": 476.0220605159981,
+  "dx": -1.569975367456209,
+  "dy": 3.732477100528854
+ },
+ {
+  "id": 2585,
+  "station": "Polillo",
+  "code": "60/04 QZN 04",
+  "region": "North of Balanacan",
+  "group": "B",
+  "x": 7679.11530710544,
+  "y": 118590.6716526354,
+  "dx": -1.8473939886789594,
+  "dy": -4.017360478857881
+ },
+ {
+  "id": 2781,
+  "station": "Sabtan",
+  "code": "10/04 BTS 04",
+  "region": "North of Balanacan",
+  "group": "A",
+  "x": -1069.9262874119918,
+  "y": 746103.1631952422,
+  "dx": -1.9279204662373104,
+  "dy": -25.127223631483503
+ },
+ {
+  "id": 2870,
+  "station": "San",
+  "code": "24/99 CBU 99",
+  "region": "Southeast (\u003c12.5N)",
+  "group": "A",
+  "x": 270405.66494199715,
+  "y": -323135.4716566347,
+  "dx": -1.5315531117958017,
+  "dy": -5.347687698376831
+ },
+ {
+  "id": 2920,
+  "station": "Sap",
+  "code": "71/05 SRN 05",
+  "region": "Southeast (\u003c12.5N)",
+  "group": "B",
+  "x": 457699.0230336032,
+  "y": -387438.4087464592,
+  "dx": 4.357097580970731,
+  "dy": -15.661319806531537
+ },
+ {
+  "id": 2978,
+  "station": "Sicogon",
+  "code": "33/05 ILO 05",
+  "region": "Southeast (\u003c12.5N)",
+  "group": "A",
+  "x": 151331.84396021746,
+  "y": -232711.26721085305,
+  "dx": -4.690912855177885,
+  "dy": 1.5139332334219944
+ },
+ {
+  "id": 3193,
+  "station": "Talajit",
+  "code": "64/03 SMR 03",
+  "region": "Southeast (\u003c12.5N)",
+  "group": "A",
+  "x": 266749.780715406,
+  "y": -178066.21354423894,
+  "dx": -3.80081337003503,
+  "dy": 3.3816287743102293
+ },
+ {
+  "id": 3246,
+  "station": "Tara",
+  "code": "57/03 PLW 03",
+  "region": "Southwest",
+  "group": "A",
+  "x": -163291.77225747317,
+  "y": -141912.55347721808,
+  "dx": 6.116150700923754,
+  "dy": 3.4405123802716844
+ },
+ {
+  "id": 3303,
+  "station": "Tidepole",
+  "code": "57/21 PLW 21",
+  "region": "Southwest",
+  "group": "B",
+  "x": -344324.8056238464,
+  "y": -421681.143781352,
+  "dx": 6.898957291152328,
+  "dy": -1.5478591146529652
+ },
+ {
+  "id": 3323,
+  "station": "Tiwi",
+  "code": "05/03 ABY 03",
+  "region": "East (12.5N to origin)",
+  "group": "B",
+  "x": 195657.8878539197,
+  "y": -8506.688160371494,
+  "dx": -3.592936574394116,
+  "dy": 4.6032024993764935
+ },
+ {
+  "id": 3445,
+  "station": "Uson",
+  "code": "57/01 PLW 01",
+  "region": "Southwest",
+  "group": "A",
+  "x": -183794.35053425,
+  "y": -173442.48280459887,
+  "dx": 5.339802341768518,
+  "dy": 2.713449501025025
+ }
+]</script>
+<script id="logic">
+"use strict";
+const fields = ["id","station","code","region","group","x","y","dx","dy"];
+const radius = r => Math.hypot(r.x,r.y)/1000;
+const bearing = r => (Math.atan2(r.x,r.y)*180/Math.PI+360)%360;
+
+function parseCSV(text) {
+  const rows = [];
+  let row = [], value = "", quoted = false, closed = false;
+  for(let i=0;i<text.length;i++){
+    const ch=text[i];
+    if(quoted){
+      if(ch!=='"') value+=ch;
+      else if(text[i+1]==='"'){value+='"';i++}
+      else {quoted=false;closed=true}
+    } else if(ch===','){
+      row.push(value);value="";closed=false;
+    } else if(ch==='\r'||ch==='\n'){
+      if(ch==='\r'&&text[i+1]==='\n')i++;
+      row.push(value);if(row.some(v=>v.trim()!==""))rows.push(row);
+      row=[];value="";closed=false;
+    } else if(ch==='"' && !value && !closed){quoted=true}
+    else if(ch==='"'||closed){throw Error("Invalid quoting in the station CSV.")}
+    else value+=ch;
+  }
+  if(quoted)throw Error("Unclosed quotation mark in the station CSV.");
+  row.push(value);if(row.some(v=>v.trim()!==""))rows.push(row);
+  if(rows.length<2)throw Error("The CSV needs a header and station rows.");
+  const header=rows.shift().map(h=>h.trim());
+  if(header.some(h=>!h)||new Set(header).size!==header.length)throw Error("CSV headers must be nonempty and unique.");
+  return rows.map((cells,i)=>{
+    if(cells.length!==header.length)throw Error("Wrong column count at data row "+(i+1)+".");
+    return Object.fromEntries(header.map((key,j)=>[key,cells[j]]));
+  });
+}
+
+function normalise(records){
+  if(!Array.isArray(records)||records.length<2)throw Error("Supply at least two station records.");
+  const ids=new Set();
+  const parsed=records.map((input,i)=>{
+    const fail=m=>{throw Error("Row "+(i+1)+": "+m)};
+    if(!input||typeof input!=="object"||Array.isArray(input))fail("expected a station object.");
+    const num=(key,optional=false)=>{
+      const raw=input[key];
+      if(raw==null||String(raw).trim()===""){if(optional)return null;fail("missing "+key+".")}
+      if(!["number","string"].includes(typeof raw)||!Number.isFinite(Number(raw)))fail(key+" must be numeric.");
+      return Number(raw);
+    };
+    const id=num("id");
+    if(!Number.isSafeInteger(id)||ids.has(id))fail("IDs must be unique safe integers.");
+    ids.add(id);
+    const r={id,station:String(input.station??"").trim(),code:String(input.code??"").trim(),region:String(input.region??"").trim(),group:String(input.group??"").trim().toUpperCase(),x:num("x"),y:num("y"),dx:num("dx",true),dy:num("dy",true)};
+    if(!r.station||!Number.isFinite(radius(r))||!radius(r))fail("a station name and a finite, nonzero chart radius are required.");
+    if(!["","A","B"].includes(r.group))fail("group must be A, B or blank.");
+    if((r.dx===null)!==(r.dy===null))fail("supply both displacement components or omit both.");
+    return r;
+  });
+  const groups=new Set(parsed.map(r=>r.group));
+  if(groups.has("")?groups.size>1:groups.size!==2)throw Error("Use both groups A and B for a supplied split, or leave all groups blank.");
+  return parsed.sort((a,b)=>a.id-b.id);
+}
+
+/* One member per adjacent-radius pair is assigned to each group. Process the
+   widest pairs first and minimise deviation from A's target share of radius. */
+function alternate(records){
+  const ordered=records.slice().sort((a,b)=>radius(a)-radius(b)||a.id-b.id);
+  const membership=new Map();
+  const total=ordered.reduce((s,r)=>s+radius(r),0);
+  const target=total*Math.ceil(ordered.length/2)/ordered.length;
+  let nominal=total/2;
+  if(ordered.length%2){
+    const [middle]=ordered.splice(Math.floor(ordered.length/2),1);
+    membership.set(middle.id,"A");
+    nominal+=radius(middle)/2;
+  }
+  const pairs=[];
+  for(let i=0;i<ordered.length;i+=2){
+    const low=ordered[i],high=ordered[i+1];
+    pairs.push({low,high,delta:(radius(high)-radius(low))/2});
+  }
+  pairs.sort((a,b)=>b.delta-a.delta||a.low.id-b.low.id);
+  for(const {low,high,delta} of pairs){
+    const putHighInA=nominal<target;
+    membership.set(high.id,putHighInA?"A":"B");
+    membership.set(low.id,putHighInA?"B":"A");
+    nominal+=putHighInA?delta:-delta;
+  }
+  return records.map(r=>({...r,group:membership.get(r.id)}));
+}
+function summary(records){
+  const lengths=records.map(radius).sort((a,b)=>a-b), n=lengths.length;
+  let east=0,north=0;
+  for(const r of records){const m=Math.hypot(r.x,r.y);east+=r.x/m;north+=r.y/m;}
+  const concentration=Math.hypot(east,north)/n;
+  return {n,mean:lengths.reduce((s,r)=>s+r,0)/n,median:(lengths[Math.floor((n-1)/2)]+lengths[Math.floor(n/2)])/2,min:lengths[0],max:lengths[n-1],near:lengths.filter(r=>r<=400).length,azimuth:concentration>1e-12?bearing({x:east,y:north}):null,concentration};
+}
+function csvString(records){
+  const cell=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
+  return [fields.join(","),...records.map(r=>fields.map(k=>cell(r[k])).join(","))].join("\r\n")+"\r\n";
+}
+</script>
+<script>
+const el=id=>document.getElementById(id);
+const colours={A:"#11685e",B:"#a24f22"};
+const manuscript=normalise(JSON.parse(el("example").textContent));
+let original=manuscript,current=original,source="Manuscript data",mode="manuscript";
+const chart=el("chart");
+function svgElement(name,attrs={},label=""){
+  const n=document.createElementNS("http://www.w3.org/2000/svg",name);
+  Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,v));
+  n.textContent=label;return n;
+}
+function svg(name,attrs,label){let n=svgElement(name,attrs,label);chart.append(n);return n}
+const line=(x1,y1,x2,y2,stroke="#a3b7b8")=>svg("line",{x1,y1,x2,y2,stroke});
+const chartText=(x,y,txt,anchor="middle")=>svg("text",{x,y,"text-anchor":anchor,"font-family":"sans-serif","font-size":12,fill:"#27444b"},txt);
+function stepSize(range){
+  const base=10**Math.floor(Math.log10(range));
+  return [1,2,5,10].find(k=>k*base>=range)*base;
+}
+function plot(){
+  chart.textContent="";
+  svg("rect",{width:500,height:350,fill:"white"});
+  chartText(22,24,source+" · "+modeLabel(),"start");
+  const map=el("view").value==="map";
+  const maxRadius=current.reduce((s,r)=>Math.max(s,radius(r)),0);
+  const step=stepSize(maxRadius/(map?2:5));
+  const limit=Math.ceil(maxRadius/step)*step;
+  if(map){
+    const scale=135/limit,cx=250,cy=178;
+    for(let v=step;v<=limit+step/100;v+=step){
+      svg("circle",{cx,cy,r:v*scale,fill:"none",stroke:"#d9e3e1"});
+      chartText(cx+v*scale*.707,cy-v*scale*.707-2,Number(v.toPrecision(4))+" km","start");
+    }
+    line(cx-145,cy,cx+145,cy);line(cx,cy-145,cx,cy+145);
+    chartText(cx,cy-146,"N");chartText(cx+155,cy+4,"E");
+    svg("circle",{cx,cy,r:3,fill:"#20373c"});
+    for(const r of current){
+      const x=cx+r.x/1000*scale,y=cy-r.y/1000*scale;
+      const attrs={fill:colours[r.group],stroke:"white","stroke-width":.7,tabindex:"0",role:"img"};
+      const glyph=r.group==="A"?svg("circle",{...attrs,cx:x,cy:y,r:4.5}):svg("polygon",{...attrs,points:[[x,y-5],[x+5,y+4],[x-5,y+4]].map(p=>p.join(",")).join(" ")});
+      const label=r.station+" · "+r.group+" · "+radius(r).toFixed(3)+" km · "+bearing(r).toFixed(1)+"°";
+      glyph.setAttribute("aria-label",label);
+      glyph.append(svgElement("title",{},label));
+      for(const ev of ["mouseenter","focus"])glyph.addEventListener(ev,()=>el("point").textContent=label);
+    }
+    el("point").textContent="Point or tab to a station for its distance and azimuth.";
+  } else {
+    const x=r=>58+408*r/limit,y=f=>285-228*f;
+    for(let i=0;i<=4;i++){line(58,y(i/4),466,y(i/4),"#d9e3e1");chartText(51,y(i/4)+4,(25*i)+"%","end")}
+    for(let t=0;t<=limit+step/100;t+=step){line(x(t),285,x(t),290);chartText(x(t),306,String(Number(t.toPrecision(4))))}
+    line(58,285,466,285);chartText(259,331,"Distance from datum (km)");
+    for(const g of ["A","B"]){
+      const rs=current.filter(r=>r.group===g).map(radius).sort((a,b)=>a-b);
+      let d="M 58 285";
+      rs.forEach((r,i)=>{d+=" H "+x(r)+" V "+y((i+1)/rs.length)});
+      d+=" H 466";
+      svg("path",{d,stroke:colours[g],"stroke-width":2.4,fill:"none","stroke-dasharray":g==="B"?"5 3":"none"});
+    }
+    el("point").textContent="Cumulative proportion at or within each radius. A is solid; B is dashed.";
+  }
+  if(map){
+    svg("circle",{cx:424,cy:20,r:4,fill:colours.A});
+    svg("polygon",{points:"458,15 463,24 453,24",fill:colours.B});
+  } else {
+    line(415,20,429,20,colours.A);
+    svg("line",{x1:451,y1:20,x2:465,y2:20,stroke:colours.B,"stroke-dasharray":"4 2"});
+  }
+  chartText(433,24,"A","start");chartText(469,24,"B","start");
+}
+function modeLabel(){return mode==="manuscript"?"Archived 19/19":mode==="supplied"?"Supplied groups":"Alternative split"}
+function addRow(table,cells){const tr=document.createElement("tr");for(const value of cells){const td=document.createElement("td");td.textContent=value;tr.append(td)}table.append(tr)}
+function render(){
+  el("source").textContent=source+" · "+modeLabel();
+  el("replay").disabled=!original.every(r=>r.group);
+  el("json").disabled=current.some(r=>!r.code||!r.region||r.dx==null||r.dy==null);
+  el("estimate").disabled=el("json").disabled;
+  el("exportHint").textContent=el("json").disabled?"For model input, provide a code, region and two observed corrections for every station.":"The observations JSON includes station geometry, displacements and the displayed assignments.";
+  const [a,b]=["A","B"].map(g=>summary(current.filter(r=>r.group===g)));
+  const defs=[["Stations","n",0],["Mean radius (km)","mean",3],["Median radius (km)","median",3],["Minimum radius (km)","min",3],["Maximum radius (km)","max",3],["Within 400 km","near",0],["Circular mean azimuth (°)","azimuth",1],["Azimuth concentration","concentration",2]];
+  el("stats").textContent="";
+  for(const [label,key,places] of defs)addRow(el("stats"),[label,...[a,b].map(s=>s[key]===null?"Undefined":s[key].toFixed(places))]);
+  el("gap").textContent="Mean-radius difference "+Math.abs(a.mean-b.mean).toFixed(3)+" km. Bearings are clockwise from chart north.";
+  el("stations").textContent="";for(const r of current)addRow(el("stations"),[r.station,r.id,r.group,radius(r).toFixed(3),bearing(r).toFixed(1)]);
+  el("message").textContent="";
+  plot();
+}
+function save(contents,name,type){
+  const url=URL.createObjectURL(new Blob([contents],{type}));
+  const a=document.createElement("a");a.href=url;a.download=name;a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1500);
+}
+let loadSequence=0;
+el("preset").onclick=()=>{loadSequence++;original=manuscript;current=original;source="Manuscript data";mode="manuscript";render()};
+el("replay").onclick=()=>{current=original;mode=original===manuscript?"manuscript":"supplied";render()};
+el("generate").onclick=()=>{current=alternate(original);mode="alternative";render()};
+el("import").onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  const seq=++loadSequence;
+  try{
+    const text=(await file.text()).replace(/^\uFEFF/,"").trim();
+    if(seq!==loadSequence)return;
+    const rows=normalise(text.startsWith("[")?JSON.parse(text):parseCSV(text));
+    original=rows;source=file.name;
+    mode=rows[0].group?"supplied":"alternative";
+    current=mode==="supplied"?rows:alternate(rows);
+    render();
+  }catch(err){if(seq===loadSequence)el("message").textContent="Import failed. "+err.message}
+  finally{e.target.value=""}
+};
+if (/^https?:$/.test(location.protocol) && location.pathname === "/grouping/") {
+  el("estimate").hidden=false;
+  el("estimate").onclick=()=>{
+    try{
+      sessionStorage.setItem("cageo-model-observations",JSON.stringify({source:source+" · "+modeLabel(),observations:current}));
+      location.assign("/");
+    }catch(err){el("message").textContent="Could not transfer this split. Export the observations JSON and import it in the estimator."}
+  };
+}
+el("view").onchange=plot;
+el("csv").onclick=()=>save(csvString(current),"station_manifest-"+mode+".csv","text/csv");
+el("json").onclick=()=>save(JSON.stringify(current,null,2)+"\n","observations-"+mode+".json","application/json");
+el("svg").onclick=()=>save(new XMLSerializer().serializeToString(chart),"stations-"+mode+"-"+el("view").value+".svg","image/svg+xml");
+render();
+</script>
+</body></html>
